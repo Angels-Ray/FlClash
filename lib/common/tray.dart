@@ -63,12 +63,10 @@ class Tray {
     if (system.isAndroid) {
       return;
     }
-    if (!system.isLinux) {
-      await _updateSystemTray(
-        isStart: trayState.isStart,
-        tunEnable: trayState.tunEnable,
-      );
-    }
+    await _updateSystemTray(
+      isStart: trayState.isStart,
+      tunEnable: trayState.tunEnable,
+    );
     List<MenuItem> menuItems = [];
     final showMenuItem = MenuItem(
       label: appLocalizations.show,
@@ -184,12 +182,6 @@ class Tray {
     menuItems.add(exitMenuItem);
     final menu = Menu(items: menuItems);
     await trayManager.setContextMenu(menu);
-    if (system.isLinux) {
-      await _updateSystemTray(
-        isStart: trayState.isStart,
-        tunEnable: trayState.tunEnable,
-      );
-    }
     updateTrayTitle(showTrayTitle: trayState.showTrayTitle, traffic: traffic);
   }
 

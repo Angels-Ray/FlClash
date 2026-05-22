@@ -1,0 +1,106 @@
+name: build-linux-amd64
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+    - 'v*'
+
+env:
+  IS_STABLE: ${{ !contains(github.ref, '-') }}
+
+jobs:
+  build-linux-amd64:
+    name: Build Linux amd64
+    runs-on: ubuntu-22.04
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.24.0'
+        cache-dependency-path: |
+          core/go.sum
+
+    - name: Setup Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: 3.35.7
+        cache: true
+
+    - name: Get Flutter Dependency
+      run: |
+        flutter --version
+        flutter pub get
+
+    - name: Package Linux amd64
+      run: dart setup.dart linux --arch amd64 ${{ env.IS_STABLE == 'true' && '--env stable' || '' }}
+
+    - name: Fix and verify QuickJS bridge
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        quickjs_lib="$(find "$HOME/.pub-cache/git" -path '*/flutter_js-*/linux/shared/libquickjs_c_bridge_plugin.so' -type f -print -quit)"
+        if [ -z "$quickjs_lib" ]; then
+          echo "Missing flutter_js linux/shared/libquickjs_c_bridge_plugin.so in pub cache" >&2
+          exit 1
+        fi
+
+        file "$quickjs_lib"
+        if ! file "$quickjs_lib" | grep -q 'x86-64'; then
+          echo "The bundled QuickJS bridge is not x86-64" >&2
+          exit 1
+        fi
+
+        bundle_lib="build/linux/x64/release/bundle/lib/libquickjs_c_bridge_plugin.so"
+        if [ ! -f "$bundle_lib" ]; then
+          mkdir -p "$(dirname "$bundle_lib")"
+          cp "$quickjs_lib" "$bundle_lib"
+        fi
+
+        mapfile -t debs < <(find dist -maxdepth 1 -type f -name '*.deb' | sort)
+        if [ "${#debs[@]}" -eq 0 ]; then
+          echo "No deb artifact found in dist" >&2
+          exit 1
+        fi
+
+        for deb in "${debs[@]}"; do
+          work_dir="$(mktemp -d)"
+          pkg_dir="$work_dir/pkg"
+          dpkg-deb -R "$deb" "$pkg_dir"
+
+          target_lib="$pkg_dir/usr/share/FlClash/lib/libquickjs_c_bridge_plugin.so"
+          if [ ! -f "$target_lib" ]; then
+            mkdir -p "$(dirname "$target_lib")"
+            cp "$quickjs_lib" "$target_lib"
+            dpkg-deb --build --root-owner-group "$pkg_dir" "$deb"
+          fi
+
+          file "$target_lib"
+          if ! file "$target_lib" | grep -q 'x86-64'; then
+            echo "QuickJS bridge in $deb is not x86-64" >&2
+            exit 1
+          fi
+
+          dpkg-deb -c "$deb" > "$work_dir/contents.txt"
+          if ! grep -q 'usr/share/FlClash/lib/libquickjs_c_bridge_plugin.so' "$work_dir/contents.txt"; then
+            echo "QuickJS bridge missing from $deb" >&2
+            exit 1
+          fi
+
+          rm -rf "$work_dir"
+        done
+
+    - name: Upload Linux amd64 artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: artifact-linux-amd64-fixed
+        path: ./dist/*.deb
+        overwrite: true

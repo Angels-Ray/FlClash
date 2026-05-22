@@ -381,7 +381,9 @@ class BuildCommand extends Command {
   Future<void> _getLinuxDependencies(Arch arch) async {
     await Build.exec(Build.getExecutable('sudo apt update -y'));
     await Build.exec(
-      Build.getExecutable('sudo apt install -y ninja-build libgtk-3-dev'),
+      Build.getExecutable(
+        'sudo apt install -y ninja-build libgtk-3-dev libx11-dev',
+      ),
     );
     await Build.exec(
       Build.getExecutable('sudo apt install -y libayatana-appindicator3-dev'),
