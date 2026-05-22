@@ -3,11 +3,11 @@ name: build-linux-amd64
 on:
   workflow_dispatch:
   push:
-    tags:
-    - 'v*'
+    branches:
+      - dev
 
 env:
-  IS_STABLE: ${{ !contains(github.ref, '-') }}
+  IS_STABLE: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
 
 jobs:
   build-linux-amd64:
